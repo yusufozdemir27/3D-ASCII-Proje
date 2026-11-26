@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>3D ASCII</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #050408; overflow: hidden; user-select: none; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const CHARS = ".,-~:;=!*#$@";
+const COUNT = 3400;
+const PHI = 1.61803398875;
+const GOLD = 2.39996;
+let W = 0, H = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- Renk paletleri ----------
+const PALETTE_PURPLE = [
+  {r:70,g:30,b:120}, {r:110,g:55,b:180}, {r:150,g:90,b:220},
+  {r:185,g:130,b:240}, {r:215,g:175,b:255}, {r:240,g:215,b:255}
+];
+const PALETTE_HEART = [
+  {r:140,g:30,b:110}, {r:190,g:50,b:150}, {r:225,g:90,b:185},
+  {r:245,g:140,b:215}, {r:255,g:195,b:240}
+];
+function pick(pal, t) {
+  t = Math.min(1, Math.max(0, t)) * (pal.length - 1);
+  const i = Math.min(pal.length - 2, Math.floor(t)), f = t - i;
+  const a = pal[i], b = pal[i + 1];
+  return { r: Math.round(a.r + (b.r - a.r) * f), g: Math.round(a.g + (b.g - a.g) * f), b: Math.round(a.b + (b.b - a.b) * f) };
+}
+const P = (x, y, z, color, brightness, wingSide = 0) => ({ x, y, z, color, brightness, meta: { wingSide } });
+
+// ---------- 1. Zambak ----------
+function generateLily(count) {
+  const pts = [];
+  const nSt = Math.floor(count * 0.08), nStem = Math.floor(count * 0.14),
+        nLeaf = Math.floor(count * 0.15), nBud = Math.floor(count * 0.13);
+  const nPet = count - nSt - nStem - nLeaf - nBud;
+  const hx = -0.14, hy = 0.62, tilt = 0.22, cT = Math.cos(tilt), sT = Math.sin(tilt);
+  const place = (px, py, pz) => [px * cT - py * sT + hx, px * sT + py * cT + hy, pz];
+
+  for (let i = 0; i < nPet; i++) {
+    const pi = i % 6, outer = pi % 2 === 0, base = pi / 6 * Math.PI * 2;
+    const li = Math.floor(i / 6), per = Math.ceil(nPet / 6);
+    const u = Math.pow((li + 0.5) / per, 0.72);
+    const vr = ((li * PHI) % 1) * 2 - 1;
+    const v = Math.sign(vr) * Math.pow(Math.abs(vr), 0.78);
+    const half = 0.54 * Math.sin(u * Math.PI) * (1 - 0.18 * u);
+    const lx = u * 1.65 + (outer ? 0.05 : 0);
+    const ly = Math.sin(u * Math.PI * 0.82) * 1.05 - Math.pow(u, 2.5) * 0.62
+             - (1 - v * v) * 0.13 * Math.sin(u * Math.PI) + (outer ? -0.04 : 0.05);
+    const lz = v * half;
+    const px = lx * Math.cos(base) - lz * Math.sin(base);
+    const pz = lx * Math.sin(base) + lz * Math.cos(base);
+    const [x, y, z] = place(px, ly, pz);
+    const vein = 1 - Math.min(1, Math.abs(v) * 2.5);
+    pts.push(P(x, y, z, pick(PALETTE_PURPLE, u * 0.65 + Math.abs(v) * 0.25 + vein * 0.12),
+      0.45 + 0.55 * (0.35 * Math.abs(v) + 0.45 * u + 0.2 * vein)));
+  }
+  for (let i = 0; i < nSt; i++) {
+    const a = (i % 6) / 6 * Math.PI * 2 + 0.26, t = i / nSt, tip = t > 0.76;
+    const sp = Math.pow(t, 1.25) * 0.46, jr = tip ? 0.06 : 0.015, ja = i * GOLD;
+    const [x, y, z] = place(Math.cos(a) * sp + Math.cos(ja) * jr,
+      t * 0.98 + (tip ? Math.sin(i * 1.7) * 0.04 : 0), Math.sin(a) * sp + Math.sin(ja) * jr);
+    pts.push(P(x, y, z, tip ? { r: 248, g: 222, b: 255 } : pick(PALETTE_PURPLE, 0.25), tip ? 1 : 0.62));
+  }
+  for (let i = 0; i < nStem; i++) {
+    const t = (i + 0.5) / nStem, th = i * GOLD, rad = 0.045 + (1 - t) * 0.018;
+    pts.push(P(hx * t * t + 0.04 * Math.sin(t * Math.PI) + Math.cos(th) * rad,
+      -1.65 + t * 2.27, 0.06 * Math.sin(t * Math.PI) + Math.sin(th) * rad,
+      pick(PALETTE_PURPLE, 0.12 + t * 0.18), 0.42 + t * 0.25));
+  }
+  for (let i = 0; i < nLeaf; i++) {
+    const right = i % 2 === 0, li = Math.floor(i / 2), per = Math.ceil(nLeaf / 2);
+    const u = Math.pow((li + 0.5) / per, 0.8), v = ((li * PHI) % 1) * 2 - 1;
+    const dir = right ? 1 : -1, ay = right ? -0.68 : -0.92;
+    const tt = (ay + 1.65) / 2.27;
+    const ax = hx * tt * tt + 0.04 * Math.sin(tt * Math.PI);
+    const lw = 0.24 * Math.sin(u * Math.PI) * (1 - 0.25 * u);
+    pts.push(P(ax + dir * u * 1.18,
+      ay + Math.sin(u * Math.PI * 0.72) * 0.55 - Math.pow(u, 2.2) * 0.45 + v * 0.04,
+      dir * Math.sin(u * Math.PI) * 0.22 + v * lw,
+      pick(PALETTE_PURPLE, 0.18 + u * 0.32 + (1 - Math.abs(v)) * 0.1), 0.45 + 0.4 * (1 - Math.abs(v) * 0.5)));
+  }
+  const stemN = Math.floor(nBud * 0.32);
+  for (let i = 0; i < nBud; i++) {
+    if (i < stemN) {
+      const t = i / stemN, th = i * GOLD;
+      pts.push(P(-0.016 + t * 0.486 + Math.cos(th) * 0.028, -0.25 + t * 0.58,
+        0.056 - 0.106 * t + Math.sin(t * Math.PI) * 0.12 + Math.sin(th) * 0.028, pick(PALETTE_PURPLE, 0.22), 0.52));
+    } else {
+      const bi = i - stemN, bt = nBud - stemN, u = (bi + 0.5) / bt, th = bi * GOLD;
+      const prof = Math.sin(u * Math.PI) * (1 - 0.35 * u) * 0.24;
+      const lx = Math.cos(th) * prof, ly = u * 0.68, lz = Math.sin(th) * prof, a = -0.52;
+      pts.push(P(0.47 + lx * Math.cos(a) - ly * Math.sin(a), 0.33 + lx * Math.sin(a) + ly * Math.cos(a), -0.05 + lz,
+        pick(PALETTE_PURPLE, 0.45 + u * 0.45), 0.55 + u * 0.42));
+    }
+  }
+  return pts;
+}
+
+// ---------- 2. Kelebek ----------
+function generateButterfly(count) {
+  const pts = [];
+  const nBody = Math.floor(count * 0.16), nWing = count - nBody;
+  const nAnt = Math.floor(nBody * 0.22), nTorso = nBody - nAnt;
+
+  for (let i = 0; i < nAnt; i++) {
+    const side = i % 2 === 0 ? 1 : -1, li = Math.floor(i / 2), per = Math.ceil(nAnt / 2);
+    const t = (li + 0.5) / per, club = t > 0.86, j = club ? 0.032 : 0.008, ja = i * GOLD;
+    pts.push(P(side * (0.06 + Math.pow(t, 1.35) * 0.44) + Math.cos(ja) * j, 0.64 + t * 0.68 + Math.sin(ja) * j,
+      0.08 + Math.sin(t * Math.PI * 0.8) * 0.18 + Math.sin(ja * 1.3) * j,
+      club ? { r: 248, g: 224, b: 255 } : pick(PALETTE_PURPLE, 0.68), club ? 1 : 0.78));
+  }
+  for (let i = 0; i < nTorso; i++) {
+    const u = (i + 0.5) / nTorso, th = i * GOLD, y = -0.92 + u * 1.62;
+    let rx, rz, zo, ct, br;
+    if (u > 0.86) {
+      const h = (u - 0.86) / 0.14, s = Math.sqrt(Math.max(0.05, 1 - Math.pow((h - 0.5) * 2, 2)));
+      rx = 0.125 * s; rz = 0.115 * s; zo = 0.05; ct = 0.72; br = 0.92;
+    } else if (u > 0.56) {
+      const bulge = Math.sin((u - 0.56) / 0.30 * Math.PI);
+      rx = 0.11 + bulge * 0.075; rz = 0.12 + bulge * 0.085; zo = 0.03; ct = 0.45 + bulge * 0.3; br = 0.82 + bulge * 0.16;
+    } else {
+      const a = u / 0.56, taper = Math.pow(Math.sin(a * Math.PI * 0.55), 0.75), seg = 1 + 0.12 * Math.sin(a * Math.PI * 12);
+      rx = (0.028 + taper * 0.095) * seg; rz = (0.028 + taper * 0.105) * seg; zo = -0.04 * (1 - a);
+      ct = 0.25 + a * 0.35 + (seg - 1) * 1.5; br = 0.62 + a * 0.25;
+    }
+    const shell = 0.55 + 0.45 * ((i * PHI) % 1);
+    pts.push(P(Math.cos(th) * rx * shell, y, zo + Math.sin(th) * rz * shell, pick(PALETTE_PURPLE, ct), Math.min(1, br)));
+  }
+  for (let i = 0; i < nWing; i++) {
+    const side = i % 2 === 0 ? 1 : -1, upper = (i % 5) !== 0;
+    const u = (i * PHI) % 1, v = (i * 0.754877666) % 1;
+    let ang, maxR;
+    if (upper) { ang = u * 1.16 - 0.10; maxR = 1.96 * Math.sin(ang * 1.16 + 0.40) + 0.35 * Math.cos(ang * 3); }
+    else { ang = -(u * 1.14 + 0.08); maxR = 1.50 * Math.sin(Math.abs(ang) * 1.24 + 0.36); }
+    const rf = Math.pow(v, 0.56), r = Math.max(0.05, maxR * rf);
+    const vein = Math.abs(Math.sin(ang * 8 + rf * 2.5));
+    pts.push(P(side * (0.12 + r * Math.cos(ang)), r * Math.sin(ang) + (upper ? 0.14 : -0.10), Math.sin(rf * Math.PI) * 0.11,
+      pick(PALETTE_PURPLE, rf * 0.72 + vein * 0.28), 0.42 + 0.58 * (rf * 0.65 + (1 - vein) * 0.35), side));
+  }
+  return pts;
+}
+
+// ---------- 3. Kalp ----------
+function generateHeart(count) {
+  const pts = [];
+  for (let i = 0; i < count; i++) {
+    const t = ((i * PHI) % 1) * Math.PI * 2;
+    const k = 0.55 + 0.45 * Math.sqrt(((i * 0.754877666) % 1));
+    const v = (((i * 0.569840291) % 1) * 2 - 1);
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    const s = 1 / 11;
+    const zAmp = Math.sqrt(Math.max(0, 1 - k * k * 0.9)) * 0.85;
+    const x = hx * s * k, y = (hy * s + 0.1) * k, z = v * zAmp;
+    const light = 0.35 + 0.35 * (y + 1.4) / 2.8 + 0.3 * Math.abs(v);
+    pts.push(P(x, y, z, pick(PALETTE_HEART, light), 0.5 + 0.5 * Math.min(1, Math.abs(v) * 0.8 + k * 0.4)));
+  }
+  return pts;
+}
+
+// ---------- 4. Deniz yıldızı ----------
+function generateStarfish(count) {
+  const pts = [];
+  for (let i = 0; i < count; i++) {
+    const th = ((i * PHI) % 1) * Math.PI * 2;
+    const rf = Math.sqrt((i * 0.754877666) % 1);
+    const a = th - Math.PI / 2;                       // bir kol yukarı baksın
+    const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 1.7);
+    const r = (0.34 + 1.62 * lobe) * rf;
+    const ridge = 1 - Math.min(1, Math.abs(Math.sin(2.5 * a)) * 2.2);   // kol ekseni
+    const nub = (Math.sin(r * 15) > 0.82 && ridge > 0.45) ? 1 : 0;       // sırt tümsekleri
+    const side = i % 2 === 0 ? 1 : -1;
+    const thick = 0.17 * Math.pow(1 - rf * rf * 0.9, 0.8) * (0.55 + 0.45 * lobe);
+    const z = side * (thick * (0.7 + 0.3 * ((i * 0.569840291) % 1)) + nub * 0.04);
+    const p = P(Math.cos(th) * r, Math.sin(th) * r, z,
+      pick(PALETTE_PURPLE, 0.25 + 0.45 * rf + 0.2 * ridge + nub * 0.2),
+      Math.min(1, 0.45 + 0.35 * ridge + 0.15 * rf + nub * 0.25));
+    p.meta.rad = r;
+    pts.push(p);
+  }
+  return pts;
+}
+
+// ---------- 5. Deniz kabuğu ----------
+function generateShell(count) {
+  const TP = Math.PI, raw = [];
+  for (let i = 0; i < count; i++) {
+    const u = ((i * 0.754877666) % 1) * 2 * TP;
+    const v = 6 * TP * Math.pow((i * PHI) % 1, 0.62);
+    const ev = Math.exp(v / (6 * TP)), cu = Math.cos(u / 2);
+    raw.push({
+      x: 2 * (1 - ev) * Math.cos(v) * cu * cu,
+      y: 2 * (ev - 1) * Math.sin(v) * cu * cu,
+      z: 1 - Math.exp(v / (3 * TP)) - Math.sin(u) + ev * Math.sin(u),
+      u, vn: v / (6 * TP), v
+    });
+  }
+  // Sarmal ekseni dikey olsun, açıklık aşağı ve izleyiciye doğru eğilsin
+  const ca = Math.cos(-TP / 2), sa = Math.sin(-TP / 2), ct = Math.cos(0.45), st = Math.sin(0.45),
+        cz = Math.cos(0.35), sz = Math.sin(0.35);
+  let mnX = 1e9, mxX = -1e9, mnY = 1e9, mxY = -1e9, mnZ = 1e9, mxZ = -1e9;
+  for (const q of raw) {
+    let y = q.y * ca - q.z * sa, z = q.y * sa + q.z * ca, x = q.x;
+    const y2 = y * ct - z * st, z2 = y * st + z * ct;
+    const x3 = x * cz - y2 * sz, y3 = x * sz + y2 * cz;
+    q.x = x3; q.y = y3; q.z = z2;
+    mnX = Math.min(mnX, x3); mxX = Math.max(mxX, x3);
+    mnY = Math.min(mnY, y3); mxY = Math.max(mxY, y3);
+    mnZ = Math.min(mnZ, z2); mxZ = Math.max(mxZ, z2);
+  }
+  const s = 3.5 / Math.max(mxX - mnX, mxY - mnY);
+  const cx = (mnX + mxX) / 2, cy = (mnY + mxY) / 2, cz2 = (mnZ + mxZ) / 2;
+  return raw.map(q => {
+    const groove = 0.5 + 0.5 * Math.sin(q.u * 5), band = 0.5 + 0.5 * Math.sin(q.v * 5);
+    return P((q.x - cx) * s, (q.y - cy) * s, (q.z - cz2) * s,
+      pick(PALETTE_PURPLE, 0.2 + 0.45 * q.vn + 0.25 * groove + 0.1 * band),
+      Math.min(1, 0.42 + 0.35 * groove + 0.15 * band + 0.12 * q.vn));
+  });
+}
+
+// Şekle özel hareket: kelebek kanat çırpar, deniz yıldızı kolları dalgalanır, kabuk nefes alır
+function pose(p, st, time) {
+  let x = p.x, y = p.y, z = p.z;
+  if (st === 1 && p.meta.wingSide !== 0) {
+    const f = Math.sin(time * 5) * 0.5, d = Math.max(0, Math.abs(x) - 0.11);
+    x = p.meta.wingSide * (0.11 + d * Math.cos(f)); z += d * Math.sin(f);
+  } else if (st === 3) {
+    const rad = p.meta.rad || 0, ang = Math.sin(time * 0.7) * 0.3, c = Math.cos(ang), s = Math.sin(ang);
+    x = p.x * c - p.y * s; y = p.x * s + p.y * c;
+    z += Math.sin(time * 2.4 - rad * 3) * 0.11 * rad;
+  } else if (st === 4) {
+    const k = 1 + Math.sin(time * 1.6) * 0.015; x *= k; y *= k; z *= k;
+  }
+  return [x, y, z];
+}
+
+// ---------- 4. Sivri uçlu klasik deniz yıldızı ----------
+function generateStar(count) {
+  const pts = [], R = 1.95, ri = 0.8, T = Math.PI / 5;
+  const vx = ri * Math.cos(T), vy = ri * Math.sin(T);
+  for (let i = 0; i < count; i++) {
+    const th = ((i * PHI) % 1) * Math.PI * 2;
+    let a = (th - Math.PI / 2) % (2 * T); if (a < 0) a += 2 * T;
+    if (a > T) a = 2 * T - a;                         // en yakın uca açısal uzaklık
+    const rmax = (vy * R) / (vy * Math.cos(a) + (R - vx) * Math.sin(a));
+    const onEdge = i % 7 === 0;                       // kontur noktaları: uçlar net görünsün
+    const rf = onEdge ? 0.96 + 0.04 * ((i * 0.569840291) % 1) : Math.sqrt((i * 0.754877666) % 1);
+    const r = rmax * rf, ridge = 1 - a / T;           // 1: kol ekseni, 0: kollar arası
+    const nub = (ridge > 0.8 && Math.sin(r * 13) > 0.8) ? 1 : 0;
+    const side = i % 2 === 0 ? 1 : -1;
+    const z = side * (0.04 + 0.3 * Math.pow(1 - rf, 0.9) + 0.1 * ridge * (1 - rf) + nub * 0.03);
+    const p = P(Math.cos(th) * r, Math.sin(th) * r - 0.12, z,
+      pick(PALETTE_PURPLE, 0.25 + 0.4 * rf + 0.25 * ridge + (onEdge ? 0.15 : 0) + nub * 0.15),
+      Math.min(1, 0.45 + 0.3 * ridge + 0.15 * rf + (onEdge ? 0.15 : 0) + nub * 0.2));
+    p.meta.rad = r;
+    pts.push(p);
+  }
+  return pts;
+}
+
+// ---------- 5. Açık deniz kabuğu (taşı deniz tarağı gibi yelpaze) ----------
+function generateScallop(count) {
+  const phiM = 1.2, N = 9, Rb = 1.9, raw = [];
+  for (let i = 0; i < count; i++) {
+    if (i % 20 === 0) {                               // menteşe kulakları
+      const t = (i * PHI) % 1, sg = (i / 20) % 2 === 0 ? 1 : -1;
+      raw.push({ x: sg * (0.08 + 0.55 * t), y: 0.02 + 0.32 * (1 - t) * ((i * 0.7549) % 1), z: -0.02, c: 0.35, b: 0.6 });
+      continue;
+    }
+    const phi = (((i * PHI) % 1) * 2 - 1) * phiM;
+    const rib = Math.abs(Math.sin(N * Math.PI * (phi + phiM) / (2 * phiM)));
+    const Redge = Rb * (0.93 + 0.07 * rib);           // kenarda tarağı kertikleri
+    const rim = i % 9 === 0;
+    const r = Redge * (rim ? 0.97 + 0.03 * ((i * 0.569840291) % 1) : Math.sqrt((i * 0.754877666) % 1));
+    const rn = r / Rb;
+    const env = Math.max(0, Math.cos(phi / phiM * Math.PI / 2));
+    const dome = 0.5 * Math.pow(env, 0.6) * Math.pow(rn, 0.7) + 0.07 * rib * rn;
+    const ring = 0.5 + 0.5 * Math.sin(r * 22);
+    raw.push({ x: r * Math.sin(phi), y: r * Math.cos(phi), z: -dome + (i % 2 ? 0.07 : 0),
+      c: 0.2 + 0.45 * rn + 0.25 * rib, b: Math.min(1, 0.42 + 0.38 * rib + 0.12 * ring + (rim ? 0.12 : 0)) });
+  }
+  const ct = Math.cos(0.3), st = Math.sin(0.3);
+  let mnX = 1e9, mxX = -1e9, mnY = 1e9, mxY = -1e9, mnZ = 1e9, mxZ = -1e9;
+  for (const q of raw) {                              // üstü hafif geriye yatır
+    const y = q.y * ct - q.z * st, z = q.y * st + q.z * ct;
+    q.y = y; q.z = z;
+    mnX = Math.min(mnX, q.x); mxX = Math.max(mxX, q.x);
+    mnY = Math.min(mnY, y); mxY = Math.max(mxY, y);
+    mnZ = Math.min(mnZ, z); mxZ = Math.max(mxZ, z);
+  }
+  const s = 3.7 / Math.max(mxX - mnX, mxY - mnY);
+  const cx = (mnX + mxX) / 2, cy = (mnY + mxY) / 2, cz = (mnZ + mxZ) / 2;
+  return raw.map(q => P((q.x - cx) * s, (q.y - cy) * s, (q.z - cz) * s, pick(PALETTE_PURPLE, q.c), q.b));
+}
+
+const SHAPES = [generateLily(COUNT), generateButterfly(COUNT), generateHeart(COUNT), generateStar(COUNT), generateScallop(COUNT)];
+const NSTAGE = SHAPES.length;
+
+// ---------- Animasyon ----------
+const HOLD = 3.2, MORPH = 2.0, MORPH_HEART = 3.8, SPIN = 0.7, HEART_HOLD = Math.PI * 2 / SPIN;
+let stage = 0, morphStart = -1, lastSwitch = 0, forceNext = false;
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+function advance() { forceNext = true; }
+window.addEventListener('pointerdown', advance);
+window.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowRight') advance(); });
+
+function frame(ms) {
+  const time = ms / 1000;
+  ctx.fillStyle = '#050408';
+  ctx.fillRect(0, 0, W, H);
+
+  // aşama yönetimi
+  let morph = 0;
+  const hold = stage === 2 ? HEART_HOLD : HOLD;
+  if (morphStart < 0) {
+    if (time - lastSwitch > hold || (forceNext && stage !== 2)) morphStart = time;
+  }
+  forceNext = false;
+  if (morphStart >= 0) {
+    const dur = (stage === 1 || stage === 2) ? MORPH_HEART : MORPH;
+    morph = Math.min(1, (time - morphStart) / dur);
+    if (morph >= 1) {
+      stage = (stage + 1) % NSTAGE; morphStart = -1; lastSwitch = time; morph = 0;
+    }
+  }
+  const target = (stage + 1) % NSTAGE;
+  const e = ease(morph);
+  const A = SHAPES[stage], B = SHAPES[target];
+
+  // kalp ağırlığı: dönüş mü sallanma mı
+  const heartW = stage === 2 ? 1 - e : (target === 2 ? e : 0);
+  const sway = Math.sin(time * 0.5) * 0.7;
+  const spin = (stage === 2 && morphStart < 0) ? Math.min(HEART_HOLD, (time - lastSwitch) * SPIN) : 0;
+  const rotY = sway * (1 - heartW) + spin;
+  const rotX = 0.12;
+  const cY = Math.cos(rotY), sY = Math.sin(rotY), cX = Math.cos(rotX), sX = Math.sin(rotX);
+  const flap = Math.sin(time * 5) * 0.5;
+
+  const minDim = Math.min(W, H);
+  const mobile = W < 640;
+  const scale = mobile ? minDim * 1.15 : minDim * 0.95;
+  const camDist = 5.6;
+  const cx = W / 2, cy = H / 2 - (mobile ? 10 : 0);
+
+  const wing = (p, active, x, z) => {
+    if (active && p.meta.wingSide !== 0) {
+      const d = Math.max(0, Math.abs(p.x) - 0.11);
+      return [p.meta.wingSide * (0.11 + d * Math.cos(flap)), p.z + d * Math.sin(flap)];
+    }
+    return [x, z];
+  };
+
+  const list = [];
+  for (let i = 0; i < COUNT; i++) {
+    const p1 = A[i], p2 = B[i];
+    const [x1, y1, z1] = pose(p1, stage, time);
+    const [x2, y2, z2] = pose(p2, target, time);
+    const x = x1 + (x2 - x1) * e, y = y1 + (y2 - y1) * e, z = z1 + (z2 - z1) * e;
+
+    const yr = y * cX - z * sX, zr1 = y * sX + z * cX;
+    const xr = x * cY + zr1 * sY, zr = -x * sY + zr1 * cY;
+    const zc = zr + camDist;
+    if (zc <= 0.1) continue;
+    const k = scale / zc / 1.0 * 0.85;
+    const sx = cx + xr * k, sy = cy - yr * k;
+    if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+
+    list.push({
+      sx, sy, z: zr,
+      r: Math.round(p1.color.r + (p2.color.r - p1.color.r) * e),
+      g: Math.round(p1.color.g + (p2.color.g - p1.color.g) * e),
+      b: Math.round(p1.color.b + (p2.color.b - p1.color.b) * e),
+      br: p1.brightness + (p2.brightness - p1.brightness) * e
+    });
+  }
+  list.sort((a, b) => b.z - a.z);
+
+  ctx.font = `700 ${mobile ? 10.5 : 12}px 'JetBrains Mono', monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const pt of list) {
+    const d = Math.max(0, Math.min(1, (2.3 - pt.z) / 4.6));
+    const lum = Math.max(0.08, Math.min(1, pt.br * (0.35 + 0.65 * d)));
+    const ch = CHARS[Math.min(CHARS.length - 1, Math.floor(lum * (CHARS.length - 1)))];
+    ctx.fillStyle = `rgba(${pt.r},${pt.g},${pt.b},${(0.28 + 0.72 * d).toFixed(2)})`;
+    ctx.fillText(ch, pt.sx, pt.sy);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Font yüklenince başlat (yüklenmezse yine de başlar)
+const start = () => requestAnimationFrame(frame);
+if (document.fonts && document.fonts.load) {
+  document.fonts.load("700 12px 'JetBrains Mono'").then(start, start);
+  setTimeout(() => {}, 0);
+} else start();
+</script>
+</body>
+</html>
